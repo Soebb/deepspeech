@@ -714,6 +714,33 @@ jobs:
           SH
             chmod +x "$RUNNER_TEMP/wget-shim/wget"
             export PATH="$RUNNER_TEMP/wget-shim:$PATH"
+
+            # Git Bash may prepend its own /usr/bin directory when launching
+            # native Windows Python processes. That directory contains Git's
+            # Unix link.exe, which is not the MSVC linker. Re-prepend the real
+            # MSVC tool directory in this shell and verify what Windows Python
+            # will actually resolve before setuptools starts linking.
+            if [[ -z "${VCToolsInstallDir:-}" ]]; then
+              echo "::error::VCToolsInstallDir was not exported to the wheel step"
+              exit 1
+            fi
+            MSVC_BIN_UNIX="$(cygpath -u "$VCToolsInstallDir")/bin/Hostx64/x64"
+            if [[ ! -f "$MSVC_BIN_UNIX/link.exe" ]]; then
+              echo "::error::MSVC linker was not found: $MSVC_BIN_UNIX/link.exe"
+              exit 1
+            fi
+            export PATH="$MSVC_BIN_UNIX:$PATH"
+            EXPECTED_LINK_WIN="$(cygpath -aw "$MSVC_BIN_UNIX/link.exe")"
+            ACTUAL_LINK="$(python -c 'import shutil; print(shutil.which("link.exe") or "")')"
+            echo "Expected MSVC linker: $EXPECTED_LINK_WIN"
+            echo "Windows Python resolves link.exe to: $ACTUAL_LINK"
+            if [[ -z "$ACTUAL_LINK" ]] || [[ "$(cygpath -aw "$ACTUAL_LINK")" != "$EXPECTED_LINK_WIN" ]]; then
+              echo "::error::Windows Python is not resolving the MSVC linker"
+              python -c 'import os; print("PATH seen by Python:", os.environ.get("PATH", ""))'
+              exit 1
+            fi
+            echo "Verified Windows Python linker resolution."
+
             echo "wget compatibility wrapper: $(command -v wget)"
             echo "curl executable: $(command -v curl.exe)"
 
