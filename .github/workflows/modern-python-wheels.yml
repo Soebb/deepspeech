@@ -117,7 +117,7 @@ jobs:
       # Keep Windows jobs sequential so the first one can populate the Bazel
       # cache before the remaining Python-version jobs start. Linux jobs are
       # interleaved with Windows jobs by the matrix and still build in parallel.
-      max-parallel: 2
+      max-parallel: ${{ contains(needs.changes.outputs.matrix, 'ubuntu-22.04') && 2 || 1 }}
       matrix: ${{ fromJSON(needs.changes.outputs.matrix) }}
 
     steps:
@@ -832,7 +832,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "Release assets:"
-          find release-assets -maxdepth 1 -type f -name '*.whl' -printf '%f\\n' | sort
+          find release-assets -maxdepth 1 -type f -name '*.whl' -printf '%f\n' | sort
           count="$(find release-assets -maxdepth 1 -type f -name '*.whl' | wc -l)"
           if [[ "$count" -ne 12 ]]; then
             echo "::error::Expected exactly 12 wheel files, found $count"
