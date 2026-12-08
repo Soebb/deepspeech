@@ -636,7 +636,7 @@ jobs:
           }
 
           $allowed = @(
-            'PATH', 'INCLUDE', 'LIB', 'LIBPATH', 'VCToolsInstallDir',
+            'INCLUDE', 'LIB', 'LIBPATH', 'VCToolsInstallDir',
             'VCINSTALLDIR', 'VSINSTALLDIR', 'VisualStudioVersion',
             'WindowsSdkDir', 'WindowsSDKVersion', 'UniversalCRTSdkDir',
             'UCRTVersion', 'VSCMD_ARG_TGT_ARCH', 'VSCMD_ARG_HOST_ARCH'
@@ -671,6 +671,18 @@ jobs:
             throw "MSVC compiler was not found after environment activation: $compiler"
           }
           Write-Host "Verified compiler: $compiler"
+
+          # Git for Windows also ships link.exe (a Unix hard-link utility).
+          # Put the MSVC tool directory first so setuptools resolves the
+          # actual Visual Studio linker instead of Git's unrelated program.
+          $pathLine = $envLines | Where-Object { $_ -match '^PATH=' } | Select-Object -First 1
+          if (-not $pathLine) {
+            throw 'vcvarsall did not export PATH.'
+          }
+          $vcPath = $pathLine.Substring('PATH='.Length)
+          $preferredPath = "$toolBin;$vcPath"
+          [IO.File]::AppendAllText($env:GITHUB_ENV, "PATH=$preferredPath`n", $utf8NoBom)
+          Write-Host "Prioritized MSVC tools on PATH: $toolBin"
 
       - name: Build Python wheel
         working-directory: upstream/native_client/python
