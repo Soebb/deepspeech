@@ -100,18 +100,6 @@ jobs:
       - name: Set up Bazelisk
         uses: bazelbuild/setup-bazelisk@v3
 
-      - name: Add Bazelisk compatibility shim (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $bazelisk = (Get-Command bazelisk -ErrorAction Stop).Source
-          $bazel = Join-Path $env:RUNNER_TEMP 'bazel.exe'
-          Copy-Item -Path $bazelisk -Destination $bazel -Force
-
-          # Make the shim available in this step and all following steps.
-          $env:PATH = "$env:RUNNER_TEMP;$env:PATH"
-          Add-Content -Path $env:GITHUB_PATH -Value $env:RUNNER_TEMP
-          Get-Command bazel | Format-List Source,CommandType
       - name: Configure TensorFlow workspace (Linux)
         if: runner.os == 'Linux'
         working-directory: upstream/tensorflow
@@ -134,25 +122,23 @@ jobs:
       - name: Configure TensorFlow workspace (Windows)
         if: runner.os == 'Windows'
         working-directory: upstream/tensorflow
-        shell: pwsh
+        shell: bash
         env:
           USE_BAZEL_VERSION: '3.1.0'
         run: |
-          if (-not (Test-Path native_client)) {
-            cmd /c mklink /J native_client ..\native_client
-          }
+          if [ ! -e native_client ]; then ln -s ../native_client native_client; fi
           bazel --version
-          $env:PYTHON_BIN_PATH = (Get-Command python).Source
-          $env:PYTHON_LIB_PATH = (python -c "import sysconfig; print(sysconfig.get_paths()['purelib'])")
-          $env:TF_NEED_CUDA = "0"
-          $env:TF_NEED_ROCM = "0"
-          $env:TF_NEED_OPENCL_SYCL = "0"
-          $env:TF_NEED_COMPUTECPP = "0"
-          $env:TF_NEED_MPI = "0"
-          $env:TF_NEED_GCP = "0"
-          $env:TF_NEED_HDFS = "0"
-          $env:TF_NEED_S3 = "0"
-          $env:TF_NEED_KAFKA = "0"
+          export PYTHON_BIN_PATH="$(command -v python)"
+          export PYTHON_LIB_PATH="$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+          export TF_NEED_CUDA=0
+          export TF_NEED_ROCM=0
+          export TF_NEED_OPENCL_SYCL=0
+          export TF_NEED_COMPUTECPP=0
+          export TF_NEED_MPI=0
+          export TF_NEED_GCP=0
+          export TF_NEED_HDFS=0
+          export TF_NEED_S3=0
+          export TF_NEED_KAFKA=0
           python configure.py
 
       - name: Build native DeepSpeech library (Linux)
@@ -172,11 +158,11 @@ jobs:
       - name: Build native DeepSpeech library (Windows)
         if: runner.os == 'Windows'
         working-directory: upstream/tensorflow
-        shell: pwsh
+        shell: bash
         env:
           USE_BAZEL_VERSION: '3.1.0'
         run: |
-          bazelisk build --config=monolithic -c opt //native_client:libdeepspeech.so
+          bazel build --config=monolithic -c opt //native_client:libdeepspeech.so
 
       - name: Set up target Python
         uses: actions/setup-python@v5
