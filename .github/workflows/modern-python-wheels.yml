@@ -139,23 +139,72 @@ jobs:
           $compatBin = Join-Path $compatBinParent 'amd64'
           New-Item -ItemType Directory -Force -Path $compatBinParent | Out-Null
 
-          # Bazel's MSVC repository rule invokes this wrapper to capture the
-          # compiler environment. VS 2022 adds LLVM paths to PATH/INCLUDE/LIB;
-          # removing LLVM only from the outer Git Bash PATH is not sufficient.
-          # Filter all captured variables after vcvarsall initializes them.
+          # Bazel invokes this wrapper in a child cmd.exe and captures the
+          # resulting environment. Do not use FOR /F command substitution here:
+          # its CMD parsing corrupts semicolon-delimited INCLUDE/LIB values.
+          # PowerShell writes safe SET commands to a temporary batch file, which
+          # this wrapper CALLs so the filtered values remain in the parent cmd.
+          $filterScript = Join-Path $compatVc 'filter-msvc-env.ps1'
+          $filterSource = @'
+          param([Parameter(Mandatory=$true)][string]$OutputFile)
+
+          $llvmPattern = '(?i)llvm'
+          $variables = @('PATH', 'INCLUDE', 'LIB', 'LIBPATH')
+          $commands = foreach ($name in $variables) {
+            $value = [Environment]::GetEnvironmentVariable($name, 'Process')
+            if ($null -ne $value) {
+              $parts = $value -split ';' | Where-Object {
+                $_ -and $_ -notmatch $llvmPattern
+              }
+              $filtered = $parts -join ';'
+              'set "' + $name + '=' + $filtered + '"'
+            }
+          }
+          $commands += 'set "BAZEL_LLVM="'
+          [IO.File]::WriteAllLines($OutputFile, [string[]]$commands, [Text.Encoding]::ASCII)
+          '@
+          Set-Content -Path $filterScript -Value $filterSource -Encoding ascii
+
+          $wrapperPath = Join-Path $compatVc 'VCVARSALL.BAT'
           $wrapper = @'
           @echo off
           call "__REAL_VCVARSALL__" %*
           if errorlevel 1 exit /b %errorlevel%
-          for /f "delims=" %%A in ('powershell -NoProfile -Command "$env:PATH = (($env:PATH -split [char]59 | Where-Object { $_ -notmatch ([string]([char]108)+[string]([char]108)+[string]([char]118)+[string]([char]109)) }) -join [char]59); [Console]::Write($env:PATH)"') do set "PATH=%%A"
-          for /f "delims=" %%A in ('powershell -NoProfile -Command "$env:INCLUDE = (($env:INCLUDE -split [char]59 | Where-Object { $_ -notmatch ([string]([char]108)+[string]([char]108)+[string]([char]118)+[string]([char]109)) }) -join [char]59); [Console]::Write($env:INCLUDE)"') do set "INCLUDE=%%A"
-          for /f "delims=" %%A in ('powershell -NoProfile -Command "$env:LIB = (($env:LIB -split [char]59 | Where-Object { $_ -notmatch ([string]([char]108)+[string]([char]108)+[string]([char]118)+[string]([char]109)) }) -join [char]59); [Console]::Write($env:LIB)"') do set "LIB=%%A"
-          for /f "delims=" %%A in ('powershell -NoProfile -Command "$env:LIBPATH = (($env:LIBPATH -split [char]59 | Where-Object { $_ -notmatch ([string]([char]108)+[string]([char]108)+[string]([char]118)+[string]([char]109)) }) -join [char]59); [Console]::Write($env:LIBPATH)"') do set "LIBPATH=%%A"
-          set BAZEL_LLVM=
+          set "BAZEL_ENV_FILE=%TEMP%\bazel-msvc-env-%RANDOM%.bat"
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "__FILTER_SCRIPT__" -OutputFile "%BAZEL_ENV_FILE%"
+          if errorlevel 1 exit /b %errorlevel%
+          if not exist "%BAZEL_ENV_FILE%" exit /b 1
+          call "%BAZEL_ENV_FILE%"
+          if errorlevel 1 exit /b %errorlevel%
+          del "%BAZEL_ENV_FILE%" >nul 2>nul
           exit /b 0
           '@
-          $wrapper = $wrapper.Replace('__REAL_VCVARSALL__', $vcvarsall) + "`r`n"
-          Set-Content -Path (Join-Path $compatVc 'VCVARSALL.BAT') -Value $wrapper -Encoding ascii
+          $wrapper = $wrapper.Replace('__REAL_VCVARSALL__', $vcvarsall)
+          $wrapper = $wrapper.Replace('__FILTER_SCRIPT__', $filterScript) + "`r`n"
+          Set-Content -Path $wrapperPath -Value $wrapper -Encoding ascii
+
+          # Execute the exact wrapper once before Bazel sees it. Fail early if
+          # LLVM survives or the selected compiler/linker are not the MSVC tools.
+          $probeCommand = 'call "' + $wrapperPath + '" x64 >nul && where cl && where link && set PATH && set INCLUDE && set LIB && set LIBPATH'
+          $probe = & cmd.exe /d /c $probeCommand
+          if ($LASTEXITCODE -ne 0) {
+            throw "MSVC environment probe failed (exit $LASTEXITCODE): $($probe -join [Environment]::NewLine)"
+          }
+          $probeText = $probe -join [Environment]::NewLine
+          if ($probeText -match '(?i)llvm') {
+            throw "LLVM remained in the filtered MSVC environment:`n$probeText"
+          }
+          $expectedCl = Join-Path $compatBin 'cl.exe'
+          $expectedLink = Join-Path $compatBin 'link.exe'
+          if (-not ($probe | Where-Object { $_ -ieq $expectedCl })) {
+            throw "MSVC cl.exe was not selected. Expected: $expectedCl`n$probeText"
+          }
+          if (-not ($probe | Where-Object { $_ -ieq $expectedLink })) {
+            throw "MSVC link.exe was not selected. Expected: $expectedLink`n$probeText"
+          }
+          Write-Host "Verified filtered MSVC environment; LLVM paths are absent."
+          Write-Host "Selected compiler: $expectedCl"
+          Write-Host "Selected linker: $expectedLink"
 
           # Do not copy individual MSVC executables: link.exe and other tools
           # depend on DLLs shipped beside them. A directory junction preserves
