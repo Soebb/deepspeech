@@ -335,7 +335,11 @@ jobs:
           export MSYS_NO_PATHCONV=1
           export MSYS2_ARG_CONV_EXCL='*'
           echo "Bazel target: //native_client:libdeepspeech.so"
-          if bazel build --config=monolithic -c opt //native_client:libdeepspeech.so; then
+          # nsync 1.22.0 uses std::chrono::system_clock in platform.h but
+          # does not include <chrono> directly. MSVC 2022 does not guarantee
+          # that <condition_variable> exposes the full chrono declarations.
+          # Force-include the standard header for every C++ translation unit.
+          if bazel build --config=monolithic -c opt --cxxopt=/FIchrono //native_client:libdeepspeech.so; then
             echo "Native Windows build succeeded."
           else
             status=$?
