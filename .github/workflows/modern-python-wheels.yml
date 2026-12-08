@@ -653,11 +653,24 @@ jobs:
           }
 
           Write-Host "Exported MSVC PATH, INCLUDE, LIB, LIBPATH and SDK variables for the wheel build."
-          $toolBin = Join-Path $env:VCToolsInstallDir 'bin\Hostx64\x64'
-          if (-not (Test-Path (Join-Path $toolBin 'cl.exe'))) {
-            throw "MSVC compiler was not found after environment activation: $toolBin"
+
+          # GITHUB_ENV changes are visible only to subsequent steps, not to
+          # this PowerShell process. Read VCToolsInstallDir from the captured
+          # vcvarsall output for the immediate compiler verification.
+          $vcToolsLine = $envLines | Where-Object { $_ -match '^VCToolsInstallDir=' } | Select-Object -First 1
+          if (-not $vcToolsLine) {
+            throw 'vcvarsall did not export VCToolsInstallDir.'
           }
-          Write-Host "Verified compiler: $(Join-Path $toolBin 'cl.exe')"
+          $vcToolsInstallDir = $vcToolsLine.Substring('VCToolsInstallDir='.Length)
+          if (-not $vcToolsInstallDir) {
+            throw 'vcvarsall exported an empty VCToolsInstallDir.'
+          }
+          $toolBin = Join-Path $vcToolsInstallDir 'bin\Hostx64\x64'
+          $compiler = Join-Path $toolBin 'cl.exe'
+          if (-not (Test-Path $compiler)) {
+            throw "MSVC compiler was not found after environment activation: $compiler"
+          }
+          Write-Host "Verified compiler: $compiler"
 
       - name: Build Python wheel
         working-directory: upstream/native_client/python
