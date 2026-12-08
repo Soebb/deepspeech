@@ -309,6 +309,15 @@ jobs:
       - name: Set up Bazelisk
         uses: bazelbuild/setup-bazelisk@v3
 
+      - name: Restore Windows Bazel native-build cache
+        if: runner.os == 'Windows'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.USERPROFILE }}\\_bazel_runneradmin
+          key: windows-bazel-3.1.0-vs2022-deepspeech093-native-v4-${{ hashFiles('fork/**/*.cc', 'fork/**/*.h', 'fork/**/*.hh', 'fork/**/*.hpp', 'fork/**/BUILD', 'fork/BUILD', 'fork/Makefile', 'fork/definitions.mk') }}
+          restore-keys: |
+            windows-bazel-3.1.0-vs2022-deepspeech093-native-v4-
+
       - name: Configure TensorFlow workspace (Linux)
         if: runner.os == 'Linux'
         working-directory: upstream/tensorflow
@@ -596,11 +605,59 @@ jobs:
             exit "$status"
           fi
 
+      - name: Save Windows Bazel native-build cache
+        if: runner.os == 'Windows' && success()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.USERPROFILE }}\\_bazel_runneradmin
+          key: windows-bazel-3.1.0-vs2022-deepspeech093-native-v4-${{ hashFiles('fork/**/*.cc', 'fork/**/*.h', 'fork/**/*.hh', 'fork/**/*.hpp', 'fork/**/BUILD', 'fork/BUILD', 'fork/Makefile', 'fork/definitions.mk') }}
+
       - name: Set up target Python
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
           architecture: x64
+
+      - name: Activate the Visual Studio environment for Python extensions
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $wrapper = Join-Path $env:RUNNER_TEMP 'bazel-vc-compat\\VCVARSALL.BAT'
+          if (-not (Test-Path $wrapper)) {
+            throw "MSVC compatibility wrapper was not found: $wrapper"
+          }
+
+          # The native Bazel build initializes MSVC only inside Bazel's child
+          # process. setuptools needs the same compiler, SDK and library
+          # environment in this separate wheel-build step.
+          $envLines = & cmd.exe /d /c "call `"$wrapper`" x64 >nul && set"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Could not initialize the Visual Studio x64 environment (exit $LASTEXITCODE)."
+          }
+
+          $allowed = @(
+            'PATH', 'INCLUDE', 'LIB', 'LIBPATH', 'VCToolsInstallDir',
+            'VCINSTALLDIR', 'VSINSTALLDIR', 'VisualStudioVersion',
+            'WindowsSdkDir', 'WindowsSDKVersion', 'UniversalCRTSdkDir',
+            'UCRTVersion', 'VSCMD_ARG_TGT_ARCH', 'VSCMD_ARG_HOST_ARCH'
+          )
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          foreach ($line in $envLines) {
+            $separator = $line.IndexOf('=')
+            if ($separator -le 0) { continue }
+            $name = $line.Substring(0, $separator)
+            if ($allowed -contains $name) {
+              $value = $line.Substring($separator + 1)
+              [IO.File]::AppendAllText($env:GITHUB_ENV, "$name=$value`n", $utf8NoBom)
+            }
+          }
+
+          Write-Host "Exported MSVC PATH, INCLUDE, LIB, LIBPATH and SDK variables for the wheel build."
+          $toolBin = Join-Path $env:VCToolsInstallDir 'bin\\Hostx64\\x64'
+          if (-not (Test-Path (Join-Path $toolBin 'cl.exe'))) {
+            throw "MSVC compiler was not found after environment activation: $toolBin"
+          }
+          Write-Host "Verified compiler: $(Join-Path $toolBin 'cl.exe')"
 
       - name: Build Python wheel
         working-directory: upstream/native_client/python
