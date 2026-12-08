@@ -247,6 +247,19 @@ jobs:
         env:
           USE_BAZEL_VERSION: '3.1.0'
         run: |
+          # DeepSpeech 0.9.3 uses the legacy Bazel 3.1 MSVC toolchain.
+          # The hosted VS 2022 image also puts LLVM 20 on PATH; Bazel 3.1
+          # auto-detects clang-cl/lld-link and its old version parser corrupts
+          # the generated local_config_cc BUILD file with modern LLVM output.
+          # Keep the build on the MSVC toolchain documented for DeepSpeech.
+          PATH="$(printf '%s' "$PATH" | tr ':' '\\n' | grep -vi 'llvm' | paste -sd: -)"
+          export PATH
+          unset BAZEL_LLVM
+          echo "LLVM paths removed from Bazel PATH:"
+          printf '%s\\n' "$PATH" | tr ':' '\\n' | grep -i 'llvm' || true
+          echo "Selected MSVC linker:"
+          command -v link || true
+
           # Prevent MSYS2/Git Bash from rewriting Bazel's //package:target
           # label into /package:target before Bazel receives the argument.
           export MSYS_NO_PATHCONV=1
