@@ -194,8 +194,8 @@ jobs:
           if ($probeText -match '(?i)llvm') {
             throw "LLVM remained in the filtered MSVC environment:`n$probeText"
           }
-          $expectedCl = Join-Path $compatBin 'cl.exe'
-          $expectedLink = Join-Path $compatBin 'link.exe'
+          $expectedCl = Join-Path $toolBin 'cl.exe'
+          $expectedLink = Join-Path $toolBin 'link.exe'
           if (-not ($probe | Where-Object { $_ -ieq $expectedCl })) {
             throw "MSVC cl.exe was not selected. Expected: $expectedCl`n$probeText"
           }
