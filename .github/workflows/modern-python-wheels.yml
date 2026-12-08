@@ -88,7 +88,8 @@ jobs:
           matrix = {"include": [
               {"os": platform, "python": version}
               for platform in platforms
-              for version in ("3.10", "3.11", "3.12", "3.13", "3.14", "3.15")
+              # Temporary diagnostic mode: restore 3.11-3.15 after Python 3.10 succeeds.
+              for version in ("3.10",)
           ]}
           if not matrix["include"]:
               raise SystemExit("No platform build was selected for this change")
@@ -556,7 +557,9 @@ jobs:
           if "#include <chrono>" not in header.read_text(encoding="utf-8"):
               raise SystemExit("Failed to add <chrono> to nsync platform.h")
           PY
-          if bazel build --config=monolithic -c opt //native_client:libdeepspeech.so; then
+          # Match Linux: populate STABLE_* values used by gen_workspace_status.sh.
+          # Without this command ds_graph_version() is generated with an empty return value.
+          if bazel build --workspace_status_command="bash native_client/bazel_workspace_status_cmd.sh" --config=monolithic -c opt //native_client:libdeepspeech.so; then
             echo "Native Windows build succeeded."
           else
             status=$?
