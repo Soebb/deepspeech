@@ -148,9 +148,10 @@ jobs:
           export TF_NEED_HDFS=0
           export TF_NEED_S3=0
           export TF_NEED_KAFKA=0
-          # Set PATH inside the Windows Python process itself. Git Bash's
-          # PATH and MSVC's inherited Path can otherwise disagree on Windows.
-          python -c 'import os, runpy, shutil, subprocess; os.environ["PATH"] = os.environ["BAZELISK_DIR_WIN"] + ";" + os.environ["PATH"]; print("Python sees Bazel at:", shutil.which("bazel")); version = subprocess.check_output(["bazel", "--version"], text=True).strip(); print(version); assert version == "bazel 3.1.0", "Expected Bazel 3.1.0, got: " + version; runpy.run_path("configure.py", run_name="__main__")'
+          # Windows environment variable names are case-insensitive, but the
+          # runner can expose both PATH and Path through the MSVC setup.
+          # Remove every spelling before setting one clean, prioritized Path.
+          python -c 'import os, runpy, shutil, subprocess; old_path = next((v for k, v in os.environ.items() if k.lower() == "path"), ""); [os.environ.pop(k) for k in list(os.environ) if k.lower() == "path"]; os.environ["Path"] = os.environ["BAZELISK_DIR_WIN"] + ";" + old_path; print("Python PATH:", os.environ["Path"]); print("Python sees Bazel at:", shutil.which("bazel")); version = subprocess.check_output(["bazel", "--version"], text=True).strip(); print(version); assert version == "bazel 3.1.0", "Expected Bazel 3.1.0, got: " + version; runpy.run_path("configure.py", run_name="__main__")'
 
       - name: Build native DeepSpeech library (Linux)
         if: runner.os == 'Linux'
