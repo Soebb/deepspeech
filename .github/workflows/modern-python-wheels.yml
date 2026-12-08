@@ -313,7 +313,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/cache/restore@v4
         with:
-          path: ${{ env.USERPROFILE }}\\_bazel_runneradmin
+          path: ~/_bazel_runneradmin
           key: windows-bazel-3.1.0-vs2022-deepspeech093-native-v4-${{ hashFiles('fork/**/*.cc', 'fork/**/*.h', 'fork/**/*.hh', 'fork/**/*.hpp', 'fork/**/BUILD', 'fork/BUILD', 'fork/Makefile', 'fork/definitions.mk') }}
           restore-keys: |
             windows-bazel-3.1.0-vs2022-deepspeech093-native-v4-
@@ -609,7 +609,7 @@ jobs:
         if: runner.os == 'Windows' && success()
         uses: actions/cache/save@v4
         with:
-          path: ${{ env.USERPROFILE }}\\_bazel_runneradmin
+          path: ~/_bazel_runneradmin
           key: windows-bazel-3.1.0-vs2022-deepspeech093-native-v4-${{ hashFiles('fork/**/*.cc', 'fork/**/*.h', 'fork/**/*.hh', 'fork/**/*.hpp', 'fork/**/BUILD', 'fork/BUILD', 'fork/Makefile', 'fork/definitions.mk') }}
 
       - name: Set up target Python
@@ -653,7 +653,7 @@ jobs:
           }
 
           Write-Host "Exported MSVC PATH, INCLUDE, LIB, LIBPATH and SDK variables for the wheel build."
-          $toolBin = Join-Path $env:VCToolsInstallDir 'bin\\Hostx64\\x64'
+          $toolBin = Join-Path $env:VCToolsInstallDir 'bin\Hostx64\x64'
           if (-not (Test-Path (Join-Path $toolBin 'cl.exe'))) {
             throw "MSVC compiler was not found after environment activation: $toolBin"
           }
