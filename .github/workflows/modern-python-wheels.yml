@@ -123,6 +123,8 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: upstream/tensorflow
         shell: pwsh
+        env:
+          USE_BAZEL_VERSION: '3.1.0'
         run: |
           if (-not (Test-Path native_client)) {
             cmd /c mklink /J native_client ..\native_client
