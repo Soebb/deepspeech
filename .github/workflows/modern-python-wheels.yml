@@ -634,6 +634,34 @@ jobs:
             export PATH="$RUNNER_TEMP/wget-shim:$PATH"
             echo "wget compatibility wrapper: $(command -v wget)"
             echo "curl executable: $(command -v curl.exe)"
+
+            # GNU make on Git Bash imports the Windows PATH with semicolon
+            # separators. definitions.mk then prepends the SWIG directory using
+            # a colon, producing a malformed mixed PATH and making "swig"
+            # unresolvable. Invoke the extracted SWIG executable by its
+            # cygpath-normalized absolute path instead of relying on PATH lookup.
+            python - <<'PY'
+          from pathlib import Path
+
+          definitions = Path("../definitions.mk")
+          source = definitions.read_text(encoding="utf-8")
+          marker = 'DS_SWIG_ENV := SWIG_LIB="$(SWIG_LIB)" PATH="$(DS_SWIG_BIN_PATH):${PATH}"'
+          addition = marker + '\nDS_SWIG_EXEC := $(shell cygpath -u "$(DS_SWIG_BIN_PATH)")/$(SWIG_BIN)'
+          if "DS_SWIG_EXEC :=" not in source:
+              if marker not in source:
+                  raise SystemExit("Could not locate DS_SWIG_ENV in definitions.mk")
+              source = source.replace(marker, addition, 1)
+          source = source.replace(
+              "$(DS_SWIG_ENV) swig ",
+              '$(DS_SWIG_ENV) "$(DS_SWIG_EXEC)" ',
+          )
+          if "$(DS_SWIG_EXEC)" not in source or "$(DS_SWIG_ENV) swig " in source:
+              raise SystemExit("Failed to patch SWIG invocations in definitions.mk")
+          definitions.write_text(source, encoding="utf-8")
+          print("Patched Windows SWIG invocation to use its absolute executable path.")
+          PY
+            echo "SWIG executable path:"
+            grep '^DS_SWIG_EXEC' ../definitions.mk
           fi
 
           make bindings
