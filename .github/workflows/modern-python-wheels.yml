@@ -335,6 +335,50 @@ jobs:
           export MSYS_NO_PATHCONV=1
           export MSYS2_ARG_CONV_EXCL='*'
           echo "Bazel target: //native_client:libdeepspeech.so"
+          # KenLM's JointProxy is a write-through proxy iterator. MSVC 14.44's
+          # std::sort assigns through const proxy temporaries, so its assignment
+          # operators must be const-qualified while mutating the pointed-to data.
+          # Patch only the Windows checkout; the Linux source/build remains untouched.
+          JOINT_SORT_HEADER="../native_client/kenlm/util/joint_sort.hh" python - <<'PY'
+          from pathlib import Path
+          import os
+
+          header = Path(os.environ["JOINT_SORT_HEADER"])
+          if not header.is_file():
+              raise SystemExit(f"KenLM joint_sort header was not found: {header}")
+          source = header.read_text(encoding="utf-8")
+          old_proxy = """    JointProxy &operator=(const JointProxy &other) {
+                *inner_.key_ = *other.inner_.key_;
+                *inner_.value_ = *other.inner_.value_;
+                return *this;
+              }
+
+              JointProxy &operator=(const value_type &other) {
+                *inner_.key_ = other.key;
+                *inner_.value_ = other.value;
+                return *this;
+              }"""
+          new_proxy = """    const JointProxy &operator=(const JointProxy &other) const {
+                *inner_.key_ = *other.inner_.key_;
+                *inner_.value_ = *other.inner_.value_;
+                return *this;
+              }
+
+              const JointProxy &operator=(const value_type &other) const {
+                *inner_.key_ = other.key;
+                *inner_.value_ = other.value;
+                return *this;
+              }"""
+          if new_proxy not in source:
+              if old_proxy not in source:
+                  raise SystemExit("Could not locate the expected JointProxy assignment operators")
+              source = source.replace(old_proxy, new_proxy, 1)
+              header.write_text(source, encoding="utf-8")
+          verified = header.read_text(encoding="utf-8")
+          if old_proxy in verified or new_proxy not in verified:
+              raise SystemExit("KenLM JointProxy const-assignment patch verification failed")
+          print(f"Verified Windows-only KenLM proxy patch: {header}")
+          PY
           # TensorFlow 2.3 pins nsync 1.22.0. Its C++11 platform header
           # uses std::chrono types without directly including <chrono>.
           # Fetch the external repository first, then patch the checked-out
