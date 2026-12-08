@@ -15,7 +15,7 @@ set -ex
 # and the output will be discarded.
 
 # The code below presents an implementation that works for git repository
-tf_git_rev=$(git describe --long --tags)
+tf_git_rev=$(git describe --long --tags --always)
 echo "STABLE_TF_GIT_VERSION ${tf_git_rev}"
 
 # use this trick to be able to use the script from anywhere
