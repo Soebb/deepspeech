@@ -100,6 +100,14 @@ jobs:
       - name: Set up Bazelisk
         uses: bazelbuild/setup-bazelisk@v3
 
+      - name: Add Bazelisk compatibility shim (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bazelisk = (Get-Command bazelisk).Source
+          $shim = Join-Path $env:RUNNER_TEMP 'bazel.cmd'
+          Set-Content -Path $shim -Value ('@echo off' + "`r`n" + '"' + $bazelisk + '" %*') -Encoding ascii
+          Add-Content -Path $env:GITHUB_PATH -Value $env:RUNNER_TEMP
       - name: Configure TensorFlow workspace (Linux)
         if: runner.os == 'Linux'
         working-directory: upstream/tensorflow
