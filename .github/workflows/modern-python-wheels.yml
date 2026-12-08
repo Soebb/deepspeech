@@ -147,10 +147,10 @@ jobs:
           @echo off
           call "__REAL_VCVARSALL__" %*
           if errorlevel 1 exit /b %errorlevel%
-          for /f "delims=" %%A in ('powershell -NoProfile -Command "$env:PATH = (($env:PATH -split ';' | Where-Object { $_ -notmatch ([char]108+[char]108+[char]118+[char]109) }) -join ';'); [Console]::Write($env:PATH)"') do set "PATH=%%A"
-          for /f "delims=" %%A in ('powershell -NoProfile -Command "$env:INCLUDE = (($env:INCLUDE -split ';' | Where-Object { $_ -notmatch ([char]108+[char]108+[char]118+[char]109) }) -join ';'); [Console]::Write($env:INCLUDE)"') do set "INCLUDE=%%A"
-          for /f "delims=" %%A in ('powershell -NoProfile -Command "$env:LIB = (($env:LIB -split ';' | Where-Object { $_ -notmatch ([char]108+[char]108+[char]118+[char]109) }) -join ';'); [Console]::Write($env:LIB)"') do set "LIB=%%A"
-          for /f "delims=" %%A in ('powershell -NoProfile -Command "$env:LIBPATH = (($env:LIBPATH -split ';' | Where-Object { $_ -notmatch ([char]108+[char]108+[char]118+[char]109) }) -join ';'); [Console]::Write($env:LIBPATH)"') do set "LIBPATH=%%A"
+          for /f "delims=" %%A in ('powershell -NoProfile -Command "$env:PATH = (($env:PATH -split [char]59 | Where-Object { $_ -notmatch ([char]108+[char]108+[char]118+[char]109) }) -join [char]59); [Console]::Write($env:PATH)"') do set "PATH=%%A"
+          for /f "delims=" %%A in ('powershell -NoProfile -Command "$env:INCLUDE = (($env:INCLUDE -split [char]59 | Where-Object { $_ -notmatch ([char]108+[char]108+[char]118+[char]109) }) -join [char]59); [Console]::Write($env:INCLUDE)"') do set "INCLUDE=%%A"
+          for /f "delims=" %%A in ('powershell -NoProfile -Command "$env:LIB = (($env:LIB -split [char]59 | Where-Object { $_ -notmatch ([char]108+[char]108+[char]118+[char]109) }) -join [char]59); [Console]::Write($env:LIB)"') do set "LIB=%%A"
+          for /f "delims=" %%A in ('powershell -NoProfile -Command "$env:LIBPATH = (($env:LIBPATH -split [char]59 | Where-Object { $_ -notmatch ([char]108+[char]108+[char]118+[char]109) }) -join [char]59); [Console]::Write($env:LIBPATH)"') do set "LIBPATH=%%A"
           set BAZEL_LLVM=
           exit /b 0
           '@
