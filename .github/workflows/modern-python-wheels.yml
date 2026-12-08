@@ -252,11 +252,13 @@ jobs:
           # auto-detects clang-cl/lld-link and its old version parser corrupts
           # the generated local_config_cc BUILD file with modern LLVM output.
           # Keep the build on the MSVC toolchain documented for DeepSpeech.
-          PATH="$(printf '%s' "$PATH" | tr ':' '\\n' | grep -vi 'llvm' | paste -sd: -)"
+          # Use awk instead of grep: grep returns 1 when no LLVM path exists,
+          # which would abort this step because the workflow enables pipefail.
+          PATH="$(awk -v RS=: 'tolower($0) !~ /llvm/ && length { printf "%s%s", sep, $0; sep=":" }' <<< "$PATH")"
           export PATH
           unset BAZEL_LLVM
-          echo "LLVM paths removed from Bazel PATH:"
-          printf '%s\\n' "$PATH" | tr ':' '\\n' | grep -i 'llvm' || true
+          echo "Remaining PATH entries containing LLVM (should be empty):"
+          awk -v RS=: 'tolower($0) ~ /llvm/ && length { print }' <<< "$PATH"
           echo "Selected MSVC linker:"
           command -v link || true
 
