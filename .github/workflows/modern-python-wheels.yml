@@ -91,6 +91,49 @@ jobs:
         with:
           arch: x64
 
+      - name: Configure Bazel Visual C++ installation
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # Bazel 3.1's Windows toolchain discovery is more reliable when the
+          # Visual C++ installation root is supplied explicitly.
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          if (-not (Test-Path $vswhere)) {
+            throw "vswhere.exe was not found: $vswhere"
+          }
+
+          $vsPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) {
+            throw 'vswhere could not find a Visual Studio installation with the x64 C++ toolchain.'
+          }
+
+          $vcPath = Join-Path $vsPath 'VC'
+          $vcvarsall = Join-Path $vcPath 'Auxiliary\Build\vcvarsall.bat'
+          if (-not (Test-Path $vcvarsall)) {
+            throw "VCVARSALL.BAT was not found: $vcvarsall"
+          }
+
+          $toolsetRoot = Join-Path $vcPath 'Tools\MSVC'
+          $toolsets = Get-ChildItem $toolsetRoot -Directory | Sort-Object Name -Descending
+          $toolBin = $null
+          foreach ($toolset in $toolsets) {
+            $candidate = Join-Path $toolset.FullName 'bin\Hostx64\x64'
+            $required = @('cl.exe', 'link.exe', 'lib.exe', 'ml64.exe')
+            if (($required | Where-Object { -not (Test-Path (Join-Path $candidate $_)) }).Count -eq 0) {
+              $toolBin = $candidate
+              break
+            }
+          }
+          if (-not $toolBin) {
+            throw "The x64 MSVC compiler/linker tools were not found under $toolsetRoot"
+          }
+
+          "BAZEL_VC=$vcPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "Visual Studio installation: $vsPath"
+          Write-Host "BAZEL_VC: $vcPath"
+          Write-Host "MSVC x64 tools: $toolBin"
+          Write-Host "Verified: $vcvarsall, cl.exe, link.exe, lib.exe, ml64.exe"
+
       - name: Set up Python for the legacy TensorFlow build
         uses: actions/setup-python@v5
         with:
