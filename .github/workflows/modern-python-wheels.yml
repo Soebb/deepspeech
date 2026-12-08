@@ -338,8 +338,8 @@ jobs:
           # nsync 1.22.0 uses std::chrono::system_clock in platform.h but
           # does not include <chrono> directly. MSVC 2022 does not guarantee
           # that <condition_variable> exposes the full chrono declarations.
-          # Force-include the standard header for every C++ translation unit.
-          if bazel build --config=monolithic -c opt --cxxopt=/FIchrono //native_client:libdeepspeech.so; then
+          # Apply the forced include through --copt so Bazel forwards it to the external nsync compile action.
+          if bazel build --config=monolithic -c opt --copt=/FIchrono //native_client:libdeepspeech.so; then
             echo "Native Windows build succeeded."
           else
             status=$?
