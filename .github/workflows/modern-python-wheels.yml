@@ -622,7 +622,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $wrapper = Join-Path $env:RUNNER_TEMP 'bazel-vc-compat\\VCVARSALL.BAT'
+          $wrapper = Join-Path $env:RUNNER_TEMP 'bazel-vc-compat/VCVARSALL.BAT'
           if (-not (Test-Path $wrapper)) {
             throw "MSVC compatibility wrapper was not found: $wrapper"
           }
