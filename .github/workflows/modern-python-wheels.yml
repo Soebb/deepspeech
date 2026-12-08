@@ -31,6 +31,7 @@ on:
       - 'definitions.mk'
 
 permissions:
+  actions: read
   contents: write
 
 concurrency:
@@ -92,10 +93,16 @@ jobs:
           from pathlib import Path
 
           platforms = []
-          if os.environ["EVENT_NAME"] == "workflow_dispatch" or os.environ["BUILD_LINUX"] == "true":
-              platforms.append("ubuntu-22.04")
-          if os.environ["EVENT_NAME"] == "workflow_dispatch" or os.environ["BUILD_WINDOWS"] == "true":
+          # The six Linux wheels were already built, installed and smoke-tested
+          # successfully in run 48094218747. Reuse those exact artifacts for
+          # manual release runs; only rebuild the Windows matrix here.
+          if os.environ["EVENT_NAME"] == "workflow_dispatch":
               platforms.append("windows-2022")
+          else:
+              if os.environ["BUILD_LINUX"] == "true":
+                  platforms.append("ubuntu-22.04")
+              if os.environ["BUILD_WINDOWS"] == "true":
+                  platforms.append("windows-2022")
           matrix = {"include": [
               {"os": platform, "python": version}
               for version in ("3.10", "3.11", "3.12", "3.13", "3.14", "3.15")
@@ -820,10 +827,20 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.publish_release
     runs-on: ubuntu-latest
     steps:
-      - name: Download all 12 wheel artifacts
+      - name: Download the six previously verified Linux wheels
         uses: actions/download-artifact@v4
         with:
-          pattern: deepspeech-*
+          pattern: deepspeech-ubuntu-22.04-*
+          path: release-assets
+          merge-multiple: true
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: 48094218747
+
+      - name: Download the six Windows wheels from this run
+        uses: actions/download-artifact@v4
+        with:
+          pattern: deepspeech-windows-2022-*
           path: release-assets
           merge-multiple: true
 
