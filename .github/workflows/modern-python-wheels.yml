@@ -137,7 +137,9 @@ jobs:
           $compatVc = Join-Path $env:RUNNER_TEMP 'bazel-vc-compat'
           $compatBinParent = Join-Path $compatVc 'bin'
           $compatBin = Join-Path $compatBinParent 'amd64'
+          $noLlvm = Join-Path $env:RUNNER_TEMP 'bazel-no-llvm'
           New-Item -ItemType Directory -Force -Path $compatBinParent | Out-Null
+          New-Item -ItemType Directory -Force -Path $noLlvm | Out-Null
 
           # Bazel invokes this wrapper in a child cmd.exe and captures the
           # resulting environment. Do not use FOR /F command substitution here:
@@ -160,7 +162,6 @@ jobs:
               'set "' + $name + '=' + $filtered + '"'
             }
           }
-          $commands += 'set "BAZEL_LLVM="'
           [IO.File]::WriteAllLines($OutputFile, [string[]]$commands, [Text.Encoding]::ASCII)
           '@
           Set-Content -Path $filterScript -Value $filterSource -Encoding ascii
@@ -217,6 +218,7 @@ jobs:
           }
 
           "BAZEL_VC=$compatVc" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "BAZEL_LLVM=$noLlvm" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           Write-Host "Visual Studio installation: $vsPath"
           Write-Host "Real Visual C++ root: $vcPath"
           Write-Host "Bazel 3.1 compatibility VC root: $compatVc"
@@ -313,14 +315,16 @@ jobs:
         run: |
           # DeepSpeech 0.9.3 uses the legacy Bazel 3.1 MSVC toolchain.
           # The hosted VS 2022 image also puts LLVM 20 on PATH; Bazel 3.1
-          # auto-detects clang-cl/lld-link and its old version parser corrupts
-          # the generated local_config_cc BUILD file with modern LLVM output.
-          # Keep the build on the MSVC toolchain documented for DeepSpeech.
+          # always generates a secondary clang-cl toolchain when it finds LLVM.
+          # Bazel 3.1 parses modern Clang -v output incorrectly (the Target: line
+          # is appended to the version), corrupting that generated BUILD file.
+          # Point BAZEL_LLVM at an empty directory so Bazel emits its harmless
+          # missing-Clang fallback while retaining the real MSVC toolchain.
           # Use awk instead of grep: grep returns 1 when no LLVM path exists,
           # which would abort this step because the workflow enables pipefail.
           PATH="$(awk -v RS=: 'tolower($0) !~ /llvm/ && length { printf "%s%s", sep, $0; sep=":" }' <<< "$PATH")"
           export PATH
-          unset BAZEL_LLVM
+          echo "Bazel LLVM discovery override: $BAZEL_LLVM"
           echo "Remaining PATH entries containing LLVM (should be empty):"
           awk -v RS=: 'tolower($0) ~ /llvm/ && length { print }' <<< "$PATH"
           echo "Selected MSVC linker:"
