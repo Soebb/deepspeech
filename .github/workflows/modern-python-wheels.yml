@@ -139,7 +139,22 @@ jobs:
           $compatBin = Join-Path $compatBinParent 'amd64'
           New-Item -ItemType Directory -Force -Path $compatBinParent | Out-Null
 
-          $wrapper = "@echo off`r`ncall `"$vcvarsall`" %*`r`nexit /b %errorlevel%`r`n"
+          # Bazel's MSVC repository rule invokes this wrapper to capture the
+          # compiler environment. VS 2022 adds LLVM paths to PATH/INCLUDE/LIB;
+          # removing LLVM only from the outer Git Bash PATH is not sufficient.
+          # Filter all captured variables after vcvarsall initializes them.
+          $wrapper = @'
+          @echo off
+          call "__REAL_VCVARSALL__" %*
+          if errorlevel 1 exit /b %errorlevel%
+          for /f "delims=" %%A in ('powershell -NoProfile -Command "$env:PATH = (($env:PATH -split ';' | Where-Object { $_ -notmatch '(?i)llvm' }) -join ';'); [Console]::Write($env:PATH)"') do set "PATH=%%A"
+          for /f "delims=" %%A in ('powershell -NoProfile -Command "$env:INCLUDE = (($env:INCLUDE -split ';' | Where-Object { $_ -notmatch '(?i)llvm' }) -join ';'); [Console]::Write($env:INCLUDE)"') do set "INCLUDE=%%A"
+          for /f "delims=" %%A in ('powershell -NoProfile -Command "$env:LIB = (($env:LIB -split ';' | Where-Object { $_ -notmatch '(?i)llvm' }) -join ';'); [Console]::Write($env:LIB)"') do set "LIB=%%A"
+          for /f "delims=" %%A in ('powershell -NoProfile -Command "$env:LIBPATH = (($env:LIBPATH -split ';' | Where-Object { $_ -notmatch '(?i)llvm' }) -join ';'); [Console]::Write($env:LIBPATH)"') do set "LIBPATH=%%A"
+          set BAZEL_LLVM=
+          exit /b 0
+          '@
+          $wrapper = $wrapper.Replace('__REAL_VCVARSALL__', $vcvarsall) + "`r`n"
           Set-Content -Path (Join-Path $compatVc 'VCVARSALL.BAT') -Value $wrapper -Encoding ascii
 
           # Do not copy individual MSVC executables: link.exe and other tools
