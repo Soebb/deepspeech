@@ -335,11 +335,32 @@ jobs:
           export MSYS_NO_PATHCONV=1
           export MSYS2_ARG_CONV_EXCL='*'
           echo "Bazel target: //native_client:libdeepspeech.so"
-          # nsync 1.22.0 uses std::chrono::system_clock in platform.h but
-          # does not include <chrono> directly. MSVC 2022 does not guarantee
-          # that <condition_variable> exposes the full chrono declarations.
-          # Apply the forced include through --copt so Bazel forwards it to the external nsync compile action.
-          if bazel build --config=monolithic -c opt --copt=/FIchrono //native_client:libdeepspeech.so; then
+          # TensorFlow 2.3 pins nsync 1.22.0. Its C++11 platform header
+          # uses std::chrono types without directly including <chrono>.
+          # Fetch the external repository first, then patch the checked-out
+          # header itself; Bazel 3.1 does not reliably forward --copt to this
+          # external C++ compilation action on Windows.
+          bazel fetch //native_client:libdeepspeech.so
+          output_base="$(bazel info output_base | tail -n 1)"
+          NSYNC_HEADER="$output_base/external/nsync/platform/c++11/platform.h" python - <<'PY'
+          from pathlib import Path
+          import os
+
+          header = Path(os.environ["NSYNC_HEADER"])
+          if not header.is_file():
+              raise SystemExit(f"nsync platform header was not found: {header}")
+          source = header.read_text(encoding="utf-8")
+          if "#include <chrono>" not in source:
+              marker = "#include <condition_variable>"
+              if marker not in source:
+                  raise SystemExit("Could not locate condition_variable include in nsync platform.h")
+              source = source.replace(marker, marker + "\n#include <chrono>", 1)
+              header.write_text(source, encoding="utf-8", newline="")
+          print(f"Verified nsync chrono include: {header}")
+          if "#include <chrono>" not in header.read_text(encoding="utf-8"):
+              raise SystemExit("Failed to add <chrono> to nsync platform.h")
+          PY
+          if bazel build --config=monolithic -c opt //native_client:libdeepspeech.so; then
             echo "Native Windows build succeeded."
           else
             status=$?
