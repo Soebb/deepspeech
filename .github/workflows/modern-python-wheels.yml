@@ -249,18 +249,33 @@ jobs:
           else
             status=$?
             echo "::group::Bazel generated C++ toolchain BUILD diagnostics"
-            output_base="$(bazel info output_base 2>&1 || true)"
+            # Keep only the final output_base path; Bazel 3.1 also prints INFO lines.
+            output_base="$(bazel info output_base 2>/dev/null | tail -n 1)"
             echo "Bazel output base: $output_base"
-            build_file="$output_base/external/local_config_cc/BUILD"
-            if [ -f "$build_file" ]; then
+            if [ -n "$output_base" ]; then
+              build_file="$output_base/external/local_config_cc/BUILD"
+            else
+              build_file=""
+            fi
+            if [ -n "$build_file" ] && [ -f "$build_file" ]; then
               echo "Generated file: $build_file"
               echo "Showing lines 250-310 with line numbers:"
               nl -ba "$build_file" | sed -n '250,310p'
-              echo "Checking for suspicious control characters:"
-              BUILD_FILE="$build_file" python -c 'from pathlib import Path; import os; p=Path(os.environ["BUILD_FILE"]); data=p.read_bytes(); print("File bytes around msvc_env:", repr(data[max(0, data.find(b"msvc_env")-100):data.find(b"msvc_env")+500]))'
+              echo "Checking exact bytes around MSVC environment entries:"
+              BUILD_FILE="$build_file" python - <<'PY'
+          from pathlib import Path
+          import os
+          data = Path(os.environ["BUILD_FILE"]).read_bytes()
+          for key in (b"msvc_env_tmp", b"msvc_env_path", b"msvc_env_include", b"msvc_env_lib"):
+              pos = data.find(key)
+              if pos >= 0:
+                  print(key.decode(), repr(data[max(0, pos - 80):pos + 700]))
+          PY
             else
-              echo "Generated BUILD file not found at: $build_file"
-              find "$output_base/external" -maxdepth 3 -iname BUILD -path '*local_config_cc*' -print 2>/dev/null || true
+              echo "Generated BUILD file was not resolved: $build_file"
+              if [ -n "$output_base" ]; then
+                find "$output_base/external" -maxdepth 3 -iname BUILD -path '*local_config_cc*' -print 2>/dev/null || true
+              fi
             fi
             echo "::endgroup::"
             exit "$status"
