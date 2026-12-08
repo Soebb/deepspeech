@@ -10,7 +10,11 @@ on:
       - 'deepspeech-main/**'
       - '**.cc'
       - '**.h'
+      - '**.hh'
+      - '**.hpp'
       - '**.i'
+      - '**.py'
+      - 'setup.py'
       - 'BUILD'
       - 'Makefile'
       - 'definitions.mk'
@@ -38,12 +42,16 @@ jobs:
         id: filter
         uses: dorny/paths-filter@v3
         with:
+          base: ${{ github.event.before }}
           filters: |
             linux:
               - 'deepspeech-main/**'
               - '**.cc'
               - '**.h'
+              - '**.hh'
+              - '**.hpp'
               - '**.i'
+              - '**.py'
               - 'BUILD'
               - 'Makefile'
               - 'definitions.mk'
