@@ -2,6 +2,17 @@ name: Experimental modern Python wheels
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish all 12 verified wheels as a GitHub Release
+        required: true
+        type: boolean
+        default: true
+      release_tag:
+        description: Git tag for the release
+        required: true
+        type: string
+        default: v0.9.3
   push:
     branches:
       - modern-python-wheels
@@ -20,7 +31,7 @@ on:
       - 'definitions.mk'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: modern-python-wheels-${{ github.ref }}
@@ -88,8 +99,7 @@ jobs:
           matrix = {"include": [
               {"os": platform, "python": version}
               for platform in platforms
-              # Temporary diagnostic mode: restore 3.11-3.15 after Python 3.10 succeeds.
-              for version in ("3.10",)
+              for version in ("3.10", "3.11", "3.12", "3.13", "3.14", "3.15")
           ]}
           if not matrix["include"]:
               raise SystemExit("No platform build was selected for this change")
@@ -104,6 +114,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
+      # Keep Windows jobs sequential so the first one can populate the Bazel
+      # cache before the remaining Python-version jobs start. Linux jobs are
+      # interleaved with Windows jobs by the matrix and still build in parallel.
+      max-parallel: 2
       matrix: ${{ fromJSON(needs.changes.outputs.matrix) }}
 
     steps:
@@ -798,3 +812,75 @@ jobs:
           path: upstream/native_client/python/dist/*.whl
           if-no-files-found: error
           compression-level: 0
+
+
+  publish-release:
+    name: Publish verified wheels to GitHub Releases
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all 12 wheel artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: deepspeech-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify release asset set
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Release assets:"
+          find release-assets -maxdepth 1 -type f -name '*.whl' -printf '%f\\n' | sort
+          count="$(find release-assets -maxdepth 1 -type f -name '*.whl' | wc -l)"
+          if [[ "$count" -ne 12 ]]; then
+            echo "::error::Expected exactly 12 wheel files, found $count"
+            exit 1
+          fi
+          python - <<'PY'
+          from pathlib import Path
+          import re
+
+          wheels = sorted(Path("release-assets").glob("*.whl"))
+          expected = {
+              (version, platform)
+              for version in ("310", "311", "312", "313", "314", "315")
+              for platform in ("linux_x86_64", "win_amd64")
+          }
+          actual = set()
+          for wheel in wheels:
+              match = re.fullmatch(
+                  r"deepspeech-0\\.9\\.3-cp(3\\d+)-cp\\1-([A-Za-z0-9_]+)\\.whl",
+                  wheel.name,
+              )
+              if not match:
+                  raise SystemExit(f"Unexpected wheel filename: {wheel.name}")
+              actual.add((match.group(1), match.group(2)))
+          missing = sorted(expected - actual)
+          extra = sorted(actual - expected)
+          if missing or extra:
+              raise SystemExit(f"Wheel matrix mismatch; missing={missing}, extra={extra}")
+          print(f"Verified {len(wheels)} uniquely named Python/platform wheels.")
+          PY
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag }}
+          target_commitish: ${{ github.sha }}
+          name: DeepSpeech ${{ inputs.release_tag }} — Python 3.10–3.15 Wheels
+          body: |
+            Experimental modern Python wheels for DeepSpeech 0.9.3.
+
+            Includes CPython 3.10–3.15 wheels for:
+            - Linux x86_64
+            - Windows x86_64
+
+            All wheel files were installed and import-tested in GitHub Actions before publication.
+            Wheel filenames retain their standard Python packaging tags.
+          files: release-assets/*.whl
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          draft: false
+          prerelease: false
