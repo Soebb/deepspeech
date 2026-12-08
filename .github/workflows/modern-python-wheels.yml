@@ -339,7 +339,7 @@ jobs:
           # std::sort assigns through const proxy temporaries, so its assignment
           # operators must be const-qualified while mutating the pointed-to data.
           # Patch only the Windows checkout; the Linux source/build remains untouched.
-          JOINT_SORT_HEADER="../native_client/kenlm/util/joint_sort.hh" python - <<'PY'
+          JOINT_SORT_HEADER="native_client/kenlm/util/joint_sort.hh" python - <<'PY'
           from pathlib import Path
           import os
 
