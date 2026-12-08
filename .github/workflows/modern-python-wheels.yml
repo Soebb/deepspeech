@@ -134,8 +134,9 @@ jobs:
           BAZELISK_DIR="$(dirname "$(command -v bazel)")"
           export PATH="$BAZELISK_DIR:$PATH"
           export BAZELISK_DIR_WIN="$(cygpath -w "$BAZELISK_DIR")"
+          export BAZELISK_PATH_WIN="$(cygpath -w "$(command -v bazel)")"
           echo "Bazelisk directory: $BAZELISK_DIR_WIN"
-          echo "Bazel executable in Bash: $(command -v bazel)"
+          echo "Bazelisk executable in Bash: $BAZELISK_PATH_WIN"
           bazel --version
           export PYTHON_BIN_PATH="$(command -v python)"
           export PYTHON_LIB_PATH="$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
@@ -148,10 +149,10 @@ jobs:
           export TF_NEED_HDFS=0
           export TF_NEED_S3=0
           export TF_NEED_KAFKA=0
-          # Windows environment variable names are case-insensitive, but the
-          # runner can expose both PATH and Path through the MSVC setup.
-          # Remove every spelling before setting one clean, prioritized Path.
-          python -c 'import os, runpy, shutil, subprocess; old_path = next((v for k, v in os.environ.items() if k.lower() == "path"), ""); [os.environ.pop(k) for k in list(os.environ) if k.lower() == "path"]; os.environ["Path"] = os.environ["BAZELISK_DIR_WIN"] + ";" + old_path; print("Python PATH:", os.environ["Path"]); print("Python sees Bazel at:", shutil.which("bazel")); version = subprocess.check_output(["bazel", "--version"], text=True).strip(); print(version); assert version == "bazel 3.1.0", "Expected Bazel 3.1.0, got: " + version; runpy.run_path("configure.py", run_name="__main__")'
+          # Copy the exact Bazelisk executable selected by Git Bash to a clean
+          # directory under the Windows-native name bazel.exe. This avoids
+          # Python resolving the runner's unrelated npm bazel.CMD shim.
+          python -c 'import os, pathlib, runpy, shutil, subprocess, tempfile; shim_dir = pathlib.Path(tempfile.mkdtemp(prefix="bazelisk-python-")); shim = shim_dir / "bazel.exe"; shutil.copy2(os.environ["BAZELISK_PATH_WIN"], shim); old_path = next((v for k, v in os.environ.items() if k.lower() == "path"), ""); [os.environ.pop(k) for k in list(os.environ) if k.lower() == "path"]; os.environ["Path"] = str(shim_dir) + ";" + old_path; print("Python Bazel shim:", shim); print("Python sees Bazel at:", shutil.which("bazel")); version = subprocess.check_output([str(shim), "--version"], text=True).strip(); print(version); assert version == "bazel 3.1.0", "Expected Bazel 3.1.0, got: " + version; runpy.run_path("configure.py", run_name="__main__")'
 
       - name: Build native DeepSpeech library (Linux)
         if: runner.os == 'Linux'
