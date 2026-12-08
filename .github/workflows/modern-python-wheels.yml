@@ -1,0 +1,194 @@
+name: Experimental modern Python wheels
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - modern-python-wheels
+    paths:
+      - '.github/workflows/modern-python-wheels.yml'
+      - 'deepspeech-main/**'
+      - '**.cc'
+      - '**.h'
+      - '**.i'
+      - 'BUILD'
+      - 'Makefile'
+      - 'definitions.mk'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: modern-python-wheels-${{ github.ref }}-${{ matrix.os }}-${{ matrix.python }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2022]
+        python: ['3.10', '3.11', '3.12', '3.13', '3.14', '3.15']
+
+    steps:
+      - name: Checkout Soebb fork
+        uses: actions/checkout@v4
+        with:
+          path: fork
+
+      - name: Checkout upstream DeepSpeech source and TensorFlow submodule
+        uses: actions/checkout@v4
+        with:
+          repository: mozilla/DeepSpeech
+          ref: v0.9.3
+          submodules: recursive
+          path: upstream
+
+      - name: Overlay fork native client and Python bindings
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import shutil
+
+          source = Path("fork")
+          native = Path("upstream/native_client")
+          python_bindings = native / "python"
+          native.mkdir(parents=True, exist_ok=True)
+          python_bindings.mkdir(parents=True, exist_ok=True)
+
+          excluded = {".git", ".github", "upstream", "deepspeech-main"}
+          for item in source.iterdir():
+              if item.name in excluded:
+                  continue
+              target = native / item.name
+              if item.is_dir():
+                  shutil.copytree(item, target, dirs_exist_ok=True)
+              else:
+                  shutil.copy2(item, target)
+
+          shutil.copytree(source / "deepspeech-main", python_bindings, dirs_exist_ok=True)
+          PY
+
+      - name: Install Linux native dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libsox-dev libsox-fmt-all \
+            libmagic-dev liblzma-dev libbz2-dev libltdl-dev zlib1g-dev libpng-dev \
+            libgsm1-dev libopusfile-dev libopus-dev
+
+      - name: Install Windows build tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: choco install make --yes --no-progress
+
+      - name: Configure MSVC
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Set up Python for the legacy TensorFlow build
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.8'
+          architecture: x64
+
+      - name: Set up Bazelisk
+        uses: bazelbuild/setup-bazelisk@v3
+
+      - name: Configure TensorFlow workspace (Linux)
+        if: runner.os == 'Linux'
+        working-directory: upstream/tensorflow
+        shell: bash
+        run: |
+          if [ ! -e native_client ]; then ln -s ../native_client native_client; fi
+          export PYTHON_BIN_PATH="$(command -v python)"
+          export PYTHON_LIB_PATH="$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+          export TF_NEED_CUDA=0
+          export TF_NEED_ROCM=0
+          export TF_NEED_OPENCL_SYCL=0
+          export TF_NEED_COMPUTECPP=0
+          export TF_NEED_MPI=0
+          export TF_NEED_GCP=0
+          export TF_NEED_HDFS=0
+          export TF_NEED_S3=0
+          export TF_NEED_KAFKA=0
+          python configure.py
+
+      - name: Configure TensorFlow workspace (Windows)
+        if: runner.os == 'Windows'
+        working-directory: upstream/tensorflow
+        shell: pwsh
+        run: |
+          if (-not (Test-Path native_client)) {
+            cmd /c mklink /J native_client ..\native_client
+          }
+          $env:PYTHON_BIN_PATH = (Get-Command python).Source
+          $env:PYTHON_LIB_PATH = python -c "import sysconfig; print(sysconfig.get_paths()['purelib'])"
+          $env:TF_NEED_CUDA = "0"
+          $env:TF_NEED_ROCM = "0"
+          $env:TF_NEED_OPENCL_SYCL = "0"
+          $env:TF_NEED_COMPUTECPP = "0"
+          $env:TF_NEED_MPI = "0"
+          $env:TF_NEED_GCP = "0"
+          $env:TF_NEED_HDFS = "0"
+          $env:TF_NEED_S3 = "0"
+          $env:TF_NEED_KAFKA = "0"
+          python configure.py
+
+      - name: Build native DeepSpeech library (Linux)
+        if: runner.os == 'Linux'
+        working-directory: upstream/tensorflow
+        shell: bash
+        env:
+          USE_BAZEL_VERSION: '3.1.0'
+        run: |
+          bazelisk build \
+            --workspace_status_command="bash native_client/bazel_workspace_status_cmd.sh" \
+            --config=monolithic -c opt --copt=-O3 \
+            --copt="-D_GLIBCXX_USE_CXX11_ABI=0" \
+            --copt=-fvisibility=hidden \
+            //native_client:libdeepspeech.so
+
+      - name: Build native DeepSpeech library (Windows)
+        if: runner.os == 'Windows'
+        working-directory: upstream/tensorflow
+        shell: pwsh
+        env:
+          USE_BAZEL_VERSION: '3.1.0'
+        run: |
+          bazelisk build --config=monolithic -c opt //native_client:libdeepspeech.so
+
+      - name: Set up target Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          architecture: x64
+
+      - name: Build Python wheel
+        working-directory: upstream/native_client/python
+        shell: bash
+        env:
+          PYTHON_PLATFORM_NAME: ${{ runner.os == 'Linux' && '--plat-name linux_x86_64' || '' }}
+        run: |
+          python -m pip install --upgrade pip setuptools wheel numpy
+          make bindings
+
+      - name: Smoke-test built wheel
+        working-directory: upstream/native_client/python
+        shell: bash
+        run: |
+          python -m pip install --no-deps dist/*.whl
+          python -c "import deepspeech; print('DeepSpeech version:', deepspeech.version())"
+
+      - name: Upload wheel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: deepspeech-${{ matrix.os }}-py${{ matrix.python }}
+          path: upstream/native_client/python/dist/*.whl
+          if-no-files-found: error
+          compression-level: 0
