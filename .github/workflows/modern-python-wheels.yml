@@ -98,8 +98,8 @@ jobs:
               platforms.append("windows-2022")
           matrix = {"include": [
               {"os": platform, "python": version}
-              for platform in platforms
               for version in ("3.10", "3.11", "3.12", "3.13", "3.14", "3.15")
+              for platform in platforms
           ]}
           if not matrix["include"]:
               raise SystemExit("No platform build was selected for this change")
@@ -851,7 +851,7 @@ jobs:
           actual = set()
           for wheel in wheels:
               match = re.fullmatch(
-                  r"deepspeech-0\\.9\\.3-cp(3\\d+)-cp\\1-([A-Za-z0-9_]+)\\.whl",
+                  r"deepspeech-0\.9\.3-cp(3\d+)-cp\1-([A-Za-z0-9_]+)\.whl",
                   wheel.name,
               )
               if not match:
