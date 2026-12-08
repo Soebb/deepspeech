@@ -609,6 +609,31 @@ jobs:
           PYTHON_PLATFORM_NAME: ${{ runner.os == 'Linux' && '--plat-name linux_x86_64' || '' }}
         run: |
           python -m pip install --upgrade pip setuptools wheel numpy
+
+          # GitHub's Windows runner uses Git Bash for this step. Its minimal
+          # environment does not provide GNU wget, which definitions.mk uses
+          # to download the prebuilt SWIG archive. Provide a tiny wget-compatible
+          # wrapper backed by the runner's native curl.exe; keep the upstream
+          # Makefile unchanged.
+          command -v curl.exe >/dev/null || {
+            echo "::error::curl.exe is not available on the Windows runner"
+            exit 1
+          }
+          mkdir -p "$RUNNER_TEMP/wget-shim"
+          cat > "$RUNNER_TEMP/wget-shim/wget" <<'SH'
+          #!/usr/bin/env bash
+          if [[ "$1" == "-O" && "$2" == "-" ]]; then
+            shift 2
+            exec curl.exe --fail --location --silent --show-error "$@"
+          fi
+          echo "Unsupported wget arguments: $*" >&2
+          exit 2
+          SH
+          chmod +x "$RUNNER_TEMP/wget-shim/wget"
+          export PATH="$RUNNER_TEMP/wget-shim:$PATH"
+          echo "wget compatibility wrapper: $(command -v wget)"
+          echo "curl executable: $(command -v curl.exe)"
+
           make bindings
 
       - name: Smoke-test built wheel
