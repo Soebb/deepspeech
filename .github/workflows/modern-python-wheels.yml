@@ -492,6 +492,45 @@ jobs:
               raise SystemExit("KenLM SizedProxy const-assignment patch verification failed")
           print(f"Verified Windows-only KenLM SizedProxy patch: {header}")
           PY
+          # trie_sort.cc defines a second write-through proxy, PartialViewProxy.
+          # MSVC's stable_sort also assigns through const instances of this proxy.
+          # Patch that local proxy in the Windows checkout only.
+          PARTIAL_PROXY_SOURCE="native_client/kenlm/lm/trie_sort.cc" python - <<'PY'
+          from pathlib import Path
+          import os
+
+          source_file = Path(os.environ["PARTIAL_PROXY_SOURCE"])
+          if not source_file.is_file():
+              raise SystemExit(f"KenLM trie_sort source was not found: {source_file}")
+          source = source_file.read_text(encoding="utf-8")
+          old = """    PartialViewProxy &operator=(const PartialViewProxy &from) {
+                memcpy(inner_.Data(), from.inner_.Data(), attention_size_);
+                return *this;
+              }
+
+              PartialViewProxy &operator=(const util::ValueBlock &from) {
+                memcpy(inner_.Data(), from.Data(), attention_size_);
+                return *this;
+              }"""
+          new = """    const PartialViewProxy &operator=(const PartialViewProxy &from) const {
+                memcpy(const_cast<void*>(inner_.Data()), from.inner_.Data(), attention_size_);
+                return *this;
+              }
+
+              const PartialViewProxy &operator=(const util::ValueBlock &from) const {
+                memcpy(const_cast<void*>(inner_.Data()), from.Data(), attention_size_);
+                return *this;
+              }"""
+          if new not in source:
+              if old not in source:
+                  raise SystemExit("Could not locate expected PartialViewProxy assignment operators")
+              source = source.replace(old, new, 1)
+              source_file.write_text(source, encoding="utf-8")
+          verified = source_file.read_text(encoding="utf-8")
+          if old in verified or new not in verified:
+              raise SystemExit("KenLM PartialViewProxy patch verification failed")
+          print(f"Verified Windows-only KenLM PartialViewProxy patch: {source_file}")
+          PY
           # TensorFlow 2.3 pins nsync 1.22.0. Its C++11 platform header
           # uses std::chrono types without directly including <chrono>.
           # Fetch the external repository first, then patch the checked-out
