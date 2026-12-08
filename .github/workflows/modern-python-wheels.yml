@@ -355,7 +355,7 @@ jobs:
               if marker not in source:
                   raise SystemExit("Could not locate condition_variable include in nsync platform.h")
               source = source.replace(marker, marker + "\n#include <chrono>", 1)
-              header.write_text(source, encoding="utf-8", newline="")
+              header.write_text(source, encoding="utf-8")
           print(f"Verified nsync chrono include: {header}")
           if "#include <chrono>" not in header.read_text(encoding="utf-8"):
               raise SystemExit("Failed to add <chrono> to nsync platform.h")
