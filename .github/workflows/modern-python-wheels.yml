@@ -127,7 +127,16 @@ jobs:
           USE_BAZEL_VERSION: '3.1.0'
         run: |
           if [ ! -e native_client ]; then ln -s ../native_client native_client; fi
+          # Make native Windows processes (including Python's subprocess calls)
+          # resolve the same Bazelisk binary as Git Bash. The MSVC environment
+          # exposes a Windows-style Path variable that can otherwise retain the
+          # runner's preinstalled Bazel 9.x ahead of Bazelisk.
+          BAZELISK_DIR="$(dirname "$(command -v bazel)")"
+          export Path="$(cygpath -w "$BAZELISK_DIR");$(cygpath -wp "$PATH")"
+          export PATH="$BAZELISK_DIR:$PATH"
+          echo "Bazel executable: $(command -v bazel)"
           bazel --version
+          python -c "import shutil, subprocess; print('Python sees Bazel at:', shutil.which('bazel')); print(subprocess.check_output(['bazel', '--version'], text=True).strip())"
           export PYTHON_BIN_PATH="$(command -v python)"
           export PYTHON_LIB_PATH="$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
           export TF_NEED_CUDA=0
