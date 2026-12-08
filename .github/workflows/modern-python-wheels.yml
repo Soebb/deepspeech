@@ -31,8 +31,7 @@ jobs:
     name: Detect platform-specific changes
     runs-on: ubuntu-latest
     outputs:
-      linux: ${{ steps.filter.outputs.linux }}
-      windows: ${{ steps.filter.outputs.windows }}
+      matrix: ${{ steps.matrix.outputs.value }}
     steps:
       - name: Checkout repository history
         uses: actions/checkout@v4
@@ -66,17 +65,42 @@ jobs:
               - 'Makefile'
               - 'definitions.mk'
               - 'setup.py'
+      - name: Create only the required build matrix
+        id: matrix
+        env:
+          BUILD_LINUX: ${{ steps.filter.outputs.linux }}
+          BUILD_WINDOWS: ${{ steps.filter.outputs.windows }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          platforms = []
+          if os.environ["EVENT_NAME"] == "workflow_dispatch" or os.environ["BUILD_LINUX"] == "true":
+              platforms.append("ubuntu-22.04")
+          if os.environ["EVENT_NAME"] == "workflow_dispatch" or os.environ["BUILD_WINDOWS"] == "true":
+              platforms.append("windows-2022")
+          matrix = {"include": [
+              {"os": platform, "python": version}
+              for platform in platforms
+              for version in ("3.10", "3.11", "3.12", "3.13", "3.14", "3.15")
+          ]}
+          if not matrix["include"]:
+              raise SystemExit("No platform build was selected for this change")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("value=" + json.dumps(matrix) + "\\n")
+          print("Selected build matrix:", json.dumps(matrix))
+          PY
 
   build:
     needs: changes
-    if: github.event_name == 'workflow_dispatch' || (matrix.os == 'ubuntu-22.04' && needs.changes.outputs.linux == 'true') || (matrix.os == 'windows-2022' && needs.changes.outputs.windows == 'true')
     name: ${{ matrix.os }} / Python ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
-      matrix:
-        os: [ubuntu-22.04, windows-2022]
-        python: ['3.10', '3.11', '3.12', '3.13', '3.14', '3.15']
+      matrix: ${{ fromJSON(needs.changes.outputs.matrix) }}
 
     steps:
       - name: Checkout Soebb fork
