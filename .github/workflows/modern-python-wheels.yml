@@ -51,6 +51,7 @@ jobs:
         run: |
           python - <<'PY'
           from pathlib import Path
+          import os
           import shutil
 
           source = Path("fork")
@@ -70,6 +71,12 @@ jobs:
                   shutil.copy2(item, target)
 
           shutil.copytree(source / "deepspeech-main", python_bindings, dirs_exist_ok=True)
+
+          # Bazel's genrule executes this script directly on Linux.
+          # Ensure the executable bit is present after overlaying the fork.
+          status_script = native / "gen_workspace_status.sh"
+          if os.name != "nt" and status_script.is_file():
+              status_script.chmod(status_script.stat().st_mode | 0o111)
           PY
 
       - name: Install Linux native dependencies
@@ -84,12 +91,6 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: choco install make --yes --no-progress
-
-      - name: Configure MSVC
-        if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
 
       - name: Configure Bazel Visual C++ installation
         if: runner.os == 'Windows'
