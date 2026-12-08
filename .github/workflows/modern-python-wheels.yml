@@ -23,7 +23,45 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  changes:
+    name: Detect platform-specific changes
+    runs-on: ubuntu-latest
+    outputs:
+      linux: ${{ steps.filter.outputs.linux }}
+      windows: ${{ steps.filter.outputs.windows }}
+    steps:
+      - name: Checkout repository history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Detect changed files
+        id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            linux:
+              - 'deepspeech-main/**'
+              - '**.cc'
+              - '**.h'
+              - '**.i'
+              - 'BUILD'
+              - 'Makefile'
+              - 'definitions.mk'
+              - 'setup.py'
+            windows:
+              - '.github/workflows/modern-python-wheels.yml'
+              - 'deepspeech-main/**'
+              - '**.cc'
+              - '**.h'
+              - '**.i'
+              - 'BUILD'
+              - 'Makefile'
+              - 'definitions.mk'
+              - 'setup.py'
+
   build:
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || (matrix.os == 'ubuntu-22.04' && needs.changes.outputs.linux == 'true') || (matrix.os == 'windows-2022' && needs.changes.outputs.windows == 'true')
     name: ${{ matrix.os }} / Python ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -378,6 +416,46 @@ jobs:
           if old_proxy in verified or new_proxy not in verified:
               raise SystemExit("KenLM JointProxy const-assignment patch verification failed")
           print(f"Verified Windows-only KenLM proxy patch: {header}")
+          PY
+          # KenLM's SizedProxy is a write-through proxy iterator. MSVC 14.44
+          # assigns through const proxy temporaries in std::stable_sort; make
+          # the proxy assignment operators logically const while writing to
+          # the pointed-to record. This patch is Windows-checkout-only.
+          SIZED_ITERATOR_HEADER="native_client/kenlm/util/sized_iterator.hh" python - <<'PY'
+          from pathlib import Path
+          import os
+
+          header = Path(os.environ["SIZED_ITERATOR_HEADER"])
+          if not header.is_file():
+              raise SystemExit(f"KenLM sized_iterator header was not found: {header}")
+          source = header.read_text(encoding="utf-8")
+          old = """    SizedProxy &operator=(const SizedProxy &from) {
+                memcpy(inner_.Data(), from.inner_.Data(), inner_.EntrySize());
+                return *this;
+              }
+
+              SizedProxy &operator=(const ValueBlock &from) {
+                memcpy(inner_.Data(), from.Data(), inner_.EntrySize());
+                return *this;
+              }"""
+          new = """    const SizedProxy &operator=(const SizedProxy &from) const {
+                memcpy(const_cast<void*>(inner_.Data()), from.inner_.Data(), inner_.EntrySize());
+                return *this;
+              }
+
+              const SizedProxy &operator=(const ValueBlock &from) const {
+                memcpy(const_cast<void*>(inner_.Data()), from.Data(), inner_.EntrySize());
+                return *this;
+              }"""
+          if new not in source:
+              if old not in source:
+                  raise SystemExit("Could not locate the expected SizedProxy assignment operators")
+              source = source.replace(old, new, 1)
+              header.write_text(source, encoding="utf-8")
+          verified = header.read_text(encoding="utf-8")
+          if old in verified or new not in verified:
+              raise SystemExit("KenLM SizedProxy const-assignment patch verification failed")
+          print(f"Verified Windows-only KenLM SizedProxy patch: {header}")
           PY
           # TensorFlow 2.3 pins nsync 1.22.0. Its C++11 platform header
           # uses std::chrono types without directly including <chrono>.
