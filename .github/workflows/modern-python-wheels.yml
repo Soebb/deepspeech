@@ -773,7 +773,16 @@ jobs:
             grep '^DS_SWIG_EXEC' ../definitions.mk
           fi
 
-          make bindings
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            # definitions.mk has a dedicated MSYS/Windows branch that stages
+            # the Bazel-built libdeepspeech.so into deepspeech/lib. It is
+            # selected by matching uname -s against CI_MSYS_VERSION; without
+            # this variable the Makefile falls through to the Unix ldd path
+            # and produces a wheel with an empty lib directory.
+            CI_MSYS_VERSION="$(uname -s)" make bindings
+          else
+            make bindings
+          fi
 
       - name: Smoke-test built wheel
         working-directory: upstream/native_client/python
