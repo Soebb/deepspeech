@@ -257,7 +257,7 @@ jobs:
               echo "Showing lines 250-310 with line numbers:"
               nl -ba "$build_file" | sed -n '250,310p'
               echo "Checking for suspicious control characters:"
-              python -c 'from pathlib import Path; import os; p=Path(os.environ["BUILD_FILE"]); data=p.read_bytes(); print(repr(data[ data.find(b"msvc_env"):data.find(b"msvc_env")+250 ]))' BUILD_FILE="$build_file"
+              BUILD_FILE="$build_file" python -c 'from pathlib import Path; import os; p=Path(os.environ["BUILD_FILE"]); data=p.read_bytes(); print("File bytes around msvc_env:", repr(data[max(0, data.find(b"msvc_env")-100):data.find(b"msvc_env")+500]))'
             else
               echo "Generated BUILD file not found at: $build_file"
               find "$output_base/external" -maxdepth 3 -iname BUILD -path '*local_config_cc*' -print 2>/dev/null || true
