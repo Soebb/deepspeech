@@ -41,7 +41,7 @@ jobs:
         id: filter
         uses: dorny/paths-filter@v3
         with:
-          base: ${{ github.event.before }}
+          base: ${{ github.event.before || github.event.repository.default_branch }}
           filters: |
             linux:
               - 'deepspeech-main/**'
@@ -60,7 +60,10 @@ jobs:
               - 'deepspeech-main/**'
               - '**.cc'
               - '**.h'
+              - '**.hh'
+              - '**.hpp'
               - '**.i'
+              - '**.py'
               - 'BUILD'
               - 'Makefile'
               - 'definitions.mk'
@@ -90,7 +93,7 @@ jobs:
           if not matrix["include"]:
               raise SystemExit("No platform build was selected for this change")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write("value=" + json.dumps(matrix) + "\\n")
+              output.write("value=" + json.dumps(matrix) + "\n")
           print("Selected build matrix:", json.dumps(matrix))
           PY
 
